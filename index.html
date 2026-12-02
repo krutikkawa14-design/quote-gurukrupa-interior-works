@@ -133,7 +133,7 @@ const mig = () => {
 mig();
 const persist = () => { try { localStorage.setItem('gk_db', JSON.stringify(DB)); } catch { toast('Device storage is full'); } };
 const save = () => { persist(); syncSoon(); };
-const newQ = () => ({c:{name:'', addr:'', state:'GUJARAT', code:'24', gstin:'', phone:''}, ref:'', date:today(), items:[{pid:DB.products[0]?.id, qty:'', rate:''}]});
+const newQ = () => ({c:{name:'', addr:'', state:'GUJARAT', code:'24', gstin:'', phone:''}, ref:'', gst:true, date:today(), items:[{pid:DB.products[0]?.id, qty:'', rate:''}]});
 delete DB.draft;
 const blank = () => ({name:'', desc:'', hsn:'76101000', unit:'SQ.FT.', rate:'', sec:'', recipe:[]});
 let Q = newQ(), E = null, EP = null;
@@ -150,7 +150,7 @@ const wd = n => { if(n < 20) return O[n-1] || ''; if(n < 100) return T[(n/10|0)-
   for(const [v,l] of [[1e7,'CRORE'],[1e5,'LAKH'],[1e3,'THOUSAND']]) if(n >= v) return wd(n/v|0) + ' ' + l + (n%v ? ' ' + wd(n%v) : ''); };
 function tot(q = Q){
   const rows = q.items.map(i => ({...i, amt:Math.round((+i.qty||0)*(+i.rate||0))}));
-  const sub = rows.reduce((a,r) => a + r.amt, 0), t = +(sub*(+DB.firm.gst||0)/100).toFixed(2), raw = sub + 2*t, grand = Math.round(raw);
+  const sub = rows.reduce((a,r) => a + r.amt, 0), t = q.gst === false ? 0 : +(sub*(+DB.firm.gst||0)/100).toFixed(2), raw = sub + 2*t, grand = Math.round(raw);
   return {rows, sub, t, ro:+(grand-raw).toFixed(2), grand};
 }
 function ensureNo(){ if(!Q.no){ const n = Math.max(+DB.firm.next || 1, ...DB.quotes.map(x => (+x.no || 0) + 1)); Q.no = String(n).padStart(4,'0'); DB.firm.next = n + 1; } }
@@ -179,6 +179,7 @@ function rQuote(){
     <div class="two">${fld('State', 'Q.c.state', Q.c.state)}${fld('State code', 'Q.c.code', Q.c.code, 'inputmode="numeric"')}</div>
     <div class="two">${fld('Client GSTIN (optional)', 'Q.c.gstin', Q.c.gstin)}${fld('Ref. no (optional)', 'Q.ref', Q.ref)}</div>
     <label>Date<input type="date" data-b="Q.date" value="${Q.date}"></label></div>
+  <div class="card"><h3>GST</h3><div class="seg" style="grid-template-columns:1fr 1fr;margin:0"><button class="${Q.gst !== false ? 'on' : ''}" data-a="gst" data-v="1">With GST</button><button class="${Q.gst === false ? 'on' : ''}" data-a="gst" data-v="0">Without GST</button></div></div>
   <div class="card"><h3>Items</h3>
     ${P.length ? Q.items.map((it,i) => { const p = P.find(x => x.id == it.pid); return `
     <div class="item"><div class="ih"><b>Item ${i+1}</b><button class="x" data-a="di" data-i="${i}">✕</button></div>
@@ -197,7 +198,7 @@ function upd(){
   const t = tot();
   t.rows.forEach((r,i) => { const e = document.querySelector(`[data-amt="${i}"]`); if(e) e.textContent = '₹ ' + f(r.amt); });
   const g = DB.firm.gst, r = (l,v) => `<div class="row"><span>${l}</span><b>${f(v)}</b></div>`;
-  $('#tt').innerHTML = r('Total amount', t.sub) + r(`CGST @${g}%`, t.t) + r(`SGST @${g}%`, t.t) + r('Round off', t.ro);
+  $('#tt').innerHTML = Q.gst === false ? r('Total amount (GST extra)', t.sub) : r('Total amount', t.sub) + r(`CGST @${g}%`, t.t) + r(`SGST @${g}%`, t.t) + r('Round off', t.ro);
   cnt($('#gt'), t.grand);
 }
 
@@ -288,7 +289,7 @@ function apply(d){ DB = {...D0, clients:[], visits:[], ...d, firm:{...D0.firm, .
 function qcard(q){
   const g = tot(q).grand, paid = (q.pay||[]).reduce((a,x) => a + x.a, 0), age = Math.floor((Date.now() - new Date(q.date))/864e5), st = q.st || 'Pending', n = `data-no="${q.no}"`;
   return `<div class="card item"><div class="ih"><b>#${q.no} · ${esc(q.c.name)}</b><button class="x" data-a="delQ" ${n}>✕</button></div>
-  <div class="amt">${dfmt(q.date)}<b>₹ ${f(g)}</b></div>
+  <div class="amt">${dfmt(q.date)}${q.gst === false ? ' · Without GST' : ''}<b>₹ ${f(g)}</b></div>
   ${st === 'Pending' && age >= 3 ? `<p style="color:var(--red);font-size:13px;font-weight:600">Follow up due · sent ${age} days ago</p>` : ''}
   <div class="row"><span>Paid ₹ ${f(paid)}</span><b>Balance ₹ ${f(g-paid)}</b></div>
   <p style="font-size:12px;color:var(--mut)">50% ₹${f(g*.5)} · 30% ₹${f(g*.3)} · 20% ₹${f(g*.2)}${(q.pay||[]).map(x => `<br>${dfmt(x.d)}: ₹${f(x.a)} ${esc(x.n)}`).join('')}</p>
@@ -315,7 +316,7 @@ function build(q, inv){
   d.setLineWidth(.3); d.setDrawColor(0); d.setTextColor(0);
   d.addImage(BG,'JPEG',0,0,210,297);
   // header rows
-  d.setFontSize(8); d.text('GSTIN No.', 10, 39); d.setFont('helvetica','normal'); d.text(F.gstin, 28, 39); d.setFont('helvetica','bold'); d.setFontSize(10); d.text(inv ? 'TAX INVOICE' : 'QUOTATION', 75, 39);
+  d.setFontSize(8); d.text('GSTIN No.', 10, 39); d.setFont('helvetica','normal'); d.text(F.gstin, 28, 39); d.setFont('helvetica','bold'); d.setFontSize(10); d.text(inv ? (q.gst === false ? 'INVOICE' : 'TAX INVOICE') : 'QUOTATION', 75, 39);
   line(8,41,202,41); d.setFontSize(8); d.text('TO,', 10, 46); d.setFontSize(9); d.text(d.splitTextToSize(q.c.name.toUpperCase(), 95), 10, 52);
   d.setFontSize(7.5); d.text(d.splitTextToSize(q.c.addr.toUpperCase(), 95), 10, 57);
   d.setFontSize(8); d.text('State', 10, 69); d.setFont('helvetica','normal'); d.text(q.c.state, 28, 69); d.setFont('helvetica','bold'); d.text('Code', 80, 69); d.setFont('helvetica','normal'); d.text(q.c.code, 92, 69);
@@ -341,7 +342,7 @@ function build(q, inv){
   if(one){ line(8,hb,202,hb); xs.forEach(x => line(x,84,x,y)); }
   line(8,y,202,y); d.setFontSize(8);
   const tr = (l,v,yy,b) => { d.setFont('helvetica', b ? 'bold' : 'normal'); d.text(l, 110, yy); d.text(f(v), 200, yy, {align:'right'}); };
-  const g = +F.gst || 0; tr('Total Amount:-', t.sub, y+5, 1); tr(`CGST @${g.toFixed(2)}%`, t.t, y+11); tr(`SGST @${g.toFixed(2)}%`, t.t, y+16); tr('Round Off', t.ro, y+21);
+  const g = +F.gst || 0; if(q.gst === false){ d.setFont('helvetica','normal'); d.text('GST extra as applicable', 110, y+14); } else { tr('Total Amount:-', t.sub, y+5, 1); tr(`CGST @${g.toFixed(2)}%`, t.t, y+11); tr(`SGST @${g.toFixed(2)}%`, t.t, y+16); tr('Round Off', t.ro, y+21); }
   line(8,y+25,202,y+25); d.setFont('helvetica','bold'); d.setFontSize(7.5); d.text(d.splitTextToSize(`RUPEES : ${wd(t.grand)} ONLY`, 96), 10, y+30);
   d.setFontSize(8); d.text('Total Amount:-', 110, y+30); d.text(f(t.grand), 200, y+30, {align:'right'});
   line(8,y+34,202,y+34); d.setFont('helvetica','bold'); d.text('Terms & Condition :', 10, y+39); d.setFont('helvetica','normal'); d.setFontSize(6.5);
@@ -390,6 +391,7 @@ document.addEventListener('click', e => {
   const D = b.dataset, i = +D.i, P = DB.products, fq = () => DB.quotes.find(x => x.no === D.no);
   ({
     tab:() => tab(D.t), backup,
+    gst:() => { Q.gst = D.v === '1'; rQuote(); },
     logout:async () => { if(!confirm('Log out and clear the data stored on this device? Everything stays safe in the cloud.')) return; try { await signOut(auth); } catch {} localStorage.removeItem('gk_db'); localStorage.removeItem('gk_synced'); location.reload(); },
     pay:() => { const q = fq(), a = parseFloat(prompt('Amount received (₹)')); if(!a) return; (q.pay = q.pay || []).push({d:today(), a, n:prompt('Note (e.g. Advance 50%)', '') || ''}); save(); rSaved(); },
     inv:() => { const q = fq(); if(!q.inv){ const n = Math.max(+DB.firm.nextInv || 1, ...DB.quotes.map(x => x.inv ? (+x.inv.slice(4) || 0) + 1 : 1)); q.inv = 'INV-' + String(n).padStart(4,'0'); DB.firm.nextInv = n + 1; save(); }
